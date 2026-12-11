@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Облік ліків</title>
+<meta name="claude:search" content="Простий облік залишків ліків і медичних засобів. Вводиш назву препарату, і з залишку списується 1 штука; зверху видно, що списано цього місяця, нижче повний список залишків. Схоже на домашню аптечку або склад аптечки.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mut:#6b7480;--ac:#2f7de1;--bd:#e3e6ea;--bad:#d64545;--ok:#2e9e5b;--pg:#d3d7dc;--logo:none;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111418;--card:#1b2026;--tx:#eceff3;--mut:#98a2ae;--ac:#5b9cf0;--bd:#2c333b;--pg:#1c2025}}
+:root[data-theme="dark"]{--bg:#111418;--card:#1b2026;--tx:#eceff3;--mut:#98a2ae;--ac:#5b9cf0;--bd:#2c333b;--pg:#1c2025}
+*{box-sizing:border-box}
+body{margin:0;background:var(--pg);color:var(--tx);font:16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;padding:16px}
+.w{max-width:560px;margin:0 auto}
+h1{font-size:22px;margin:4px 0 14px}
+h2{font-size:15px;color:var(--mut);margin:20px 0 8px;font-weight:600}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px}
+.r{display:flex;gap:8px}
+input{flex:1;min-width:0;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:11px 12px}
+input.q{flex:0 0 84px}
+button{font:inherit;border:0;border-radius:10px;padding:11px 14px;background:var(--ac);color:#fff;font-weight:600}
+button.g{background:transparent;color:var(--mut);padding:6px 10px}
+#msg{min-height:22px;margin:8px 2px 0;font-size:14px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:6px 6px}
+td{padding:10px 6px;border-top:1px solid var(--bd)}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.low{color:var(--bad);font-weight:700}
+.e{color:var(--mut);text-align:center;padding:14px}
+.wrap{overflow-x:auto}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--logo) center 40%/70% no-repeat;filter:blur(7px);opacity:.18}
+tr td{transition:opacity .18s,background .18s}
+tr.gone td{opacity:0;background:rgba(214,69,69,.28)}
+.sgb{display:flex;justify-content:space-between;gap:10px;width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd);margin-top:6px;text-align:left;font-weight:500}
+.ph{background:transparent;color:var(--ac);border:1px solid var(--ac);width:100%;margin-top:8px;display:none}
+</style>
+</head>
+<body>
+<div class="w">
+<h1>💊 Облік ліків</h1>
+
+<div class="c">
+  <div class="r">
+    <input id="wn" placeholder="Назва ліків (можна частину)" autocomplete="off">
+    <button id="wb">−1</button>
+  </div>
+  <div id="sg"></div>
+  <div id="msg"></div>
+</div>
+
+<div id="months"></div>
+
+<h2>Залишки</h2>
+<div class="c wrap">
+  <table>
+    <thead><tr><th>Назва</th><th style="text-align:right">Залишок</th><th></th></tr></thead>
+    <tbody id="tb"></tbody>
+  </table>
+</div>
+
+<h2>Додати ліки</h2>
+<div class="c">
+  <div class="r">
+    <input id="an" placeholder="Назва">
+    <input id="aq" class="q" type="number" inputmode="numeric" min="0" placeholder="Шт.">
+    <button id="ab">＋</button>
+  </div>
+  <button class="ph" id="pb">📷 Додати за фото</button>
+  <input type="file" id="pf" accept="image/*" style="display:none">
+  <button class="ph" id="sb" style="display:block">📋 Завантажити список із вимоги</button>
+</div>
+<div style="text-align:center;margin-top:14px"><button class="g" id="clr">Очистити історію списань</button></div>
+</div>
+
+<script>
+var KEY="meds-v1", S={items:[],log:[]};
+try{var raw=localStorage.getItem(KEY); if(raw){var p=JSON.parse(raw); if(p&&p.items){S=p;}}}catch(e){}
+S.log=S.log||[]; S.log.forEach(function(l){if(!l.t)l.t=Date.now()});
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+var $=function(i){return document.getElementById(i)};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function say(t,bad){var m=$("msg");m.textContent=t;m.style.color=bad?"var(--bad)":"var(--ok)"}
+var MN=["Січень","Лютий","Березень","Квітень","Травень","Червень","Липень","Серпень","Вересень","Жовтень","Листопад","Грудень"];
+function mk(t){var d=new Date(t);return d.getFullYear()*12+d.getMonth()}
+function take(it){
+  if(it.qty<=0){say("«"+it.name+"» закінчилось","1");return}
+  it.qty--; S.log.unshift({n:it.name,r:it.qty,t:Date.now()});S.log=S.log.slice(0,5000);
+  say("«"+it.name+"»: −1, залишилось "+it.qty); save(); draw();
+}
+var MG={},dls=null;
+function drawMonths(){
+  var g={},ord=[],cur=mk(Date.now());MG=g;
+  S.log.forEach(function(l){var k=mk(l.t);if(!g[k]){g[k]={};ord.push(k)}
+    if(!g[k][l.n])g[k][l.n]={c:0,r:l.r};g[k][l.n].c++});
+  if(!g[cur]){g[cur]={};ord.push(cur)}
+  ord.sort(function(a,b){return b-a});
+  $("months").innerHTML=ord.map(function(k){
+    var names=Object.keys(g[k]).sort(function(a,b){return g[k][b].c-g[k][a].c}),tot=0;
+    names.forEach(function(n){tot+=g[k][n].c});
+    var h='<h2>'+MN[k%12]+' '+Math.floor(k/12)+(tot?' · списано '+tot+' шт.':'')+'</h2><div class="c wrap">';
+    if(!names.length)return h+'<div class="e">Цього місяця ще нічого не списано</div></div>';
+    return h+'<table><thead><tr><th>Препарат</th><th style="text-align:right">Списано</th><th style="text-align:right">Залишок</th><th></th></tr></thead><tbody>'+
+      names.map(function(n){return '<tr><td>'+esc(n)+'</td><td class="n">−'+g[k][n].c+'</td><td class="n">'+g[k][n].r+'</td><td style="text-align:right"><button class="g" data-rm="'+k+'" data-n="'+encodeURIComponent(n)+'">✕</button></td></tr>'}).join("")+'</tbody></table>'+(window.ExcelJS?'<div style="text-align:right;margin-top:6px"><button class="g" data-x="'+k+'">⬇ Завантажити Excel</button></div>':'')+'</div>';
+  }).join("");
+}
+function draw(){
+  $("tb").innerHTML=S.items.length?S.items.map(function(x,i){
+    return '<tr><td>'+esc(x.name)+'</td><td class="n '+(x.qty<=3?'low':'')+'">'+x.qty+
+    '</td><td style="text-align:right;white-space:nowrap"><button class="g" data-t="'+i+'">−1</button><button class="g" data-d="'+i+'">✕</button></td></tr>'
+  }).join(""):'<tr><td colspan="3" class="e">Поки порожньо — додай ліки нижче</td></tr>';
+  drawMonths();
+}
+function norm(s){return String(s).toLowerCase().replace(/[іїы]/g,"и").replace(/[єё]/g,"е").replace(/ґ/g,"г").replace(/[^a-zа-я0-9]/g,"")}
+function match(q){q=norm(q);if(!q)return [];
+  return S.items.filter(function(x){return norm(x.name).indexOf(q)>=0}).sort(function(a,b){
+    return (norm(a.name).indexOf(q)===0?0:1)-(norm(b.name).indexOf(q)===0?0:1)})}
+function sugg(){var q=$("wn").value,m=match(q).slice(0,6),h=m.map(function(x){
+  return '<button class="sgb" data-s="'+S.items.indexOf(x)+'"><span>'+esc(x.name)+'</span><b class="'+(x.qty<=3?'low':'')+'">'+x.qty+'</b></button>'}).join("");
+  if(q.trim()&&!m.length)h='<div class="e">Нічого не знайдено</div>';
+  $("sg").innerHTML=h}
+function doTake(){
+  var v=$("wn").value; if(!v.trim())return;
+  var m=match(v); if(!m.length){say("Не знайшов такі ліки","1");return}
+  if(m.length>1&&norm(m[0].name)!==norm(v)){say("Кілька варіантів — обери з підказок нижче","1");return}
+  take(m[0]); $("wn").value=""; sugg();
+}
+$("wb").onclick=doTake;
+$("wn").addEventListener("input",sugg);
+$("wn").addEventListener("keydown",function(e){if(e.key==="Enter")doTake()});
+$("sg").onclick=function(e){var b=e.target.closest("[data-s]");if(!b)return;
+  take(S.items[+b.getAttribute("data-s")]);$("wn").value="";sugg();$("wn").focus()};
+$("ab").onclick=function(){
+  var n=$("an").value.trim(), q=parseInt($("aq").value,10);
+  if(!n||isNaN(q)||q<0){say("Введи назву та кількість","1");return}
+  var ex=S.items.find(function(x){return x.name.toLowerCase()===n.toLowerCase()});
+  if(ex){ex.qty+=q}else{S.items.push({name:n,qty:q})}
+  $("an").value="";$("aq").value="";say("Додано: "+n+" ("+q+" шт.)");save();draw();
+};
+$("tb").onclick=function(e){
+  var t=e.target.getAttribute("data-t"),d=e.target.getAttribute("data-d");
+  if(t!==null)take(S.items[+t]);
+  if(d!==null&&S.items[+d]){buzz();S.items.splice(+d,1);save();draw();}
+};
+$("clr").onclick=function(){S.log=[];save();draw();say("Історію списань очищено")};
+var SEED=[["Пластир медичний нетканий бактерицидний 72x25 №300",10],["Дофамін 40 мг/мл 5 мл №10 (амп.)",1],["Амброксол 0,03 №20",5],["Назофарингеальний повітровід",2],["Но-шпа форте 0,08 №24",6],["Рабепразол 0,02 №20",1],["Верапаміл 0,25%-2,0 №10 амп",1],["Септефрил 0,2 №10",5],["Квамател 0,02 №28",4],["Анапірон 10 мг/мл 100 мл",1],["i-gel надгортанний канал, розмір 3 (жовтий)",1],["i-gel надгортанний канал, розмір 4 (зелений)",1],["Нурофєн форте 400 мг №24",3],["EZ-IO 45 mm Needle Set + EZ-Stabilizer",2],["Лісобакт №30",2],["Лоперамід 0,002 №20",3],["INTRAFIX PRIMELINE 180 см (набір для інфузій)",4],["Chest Seal, Combo Pack (оклюзійна пов’язка)",2],["Джгут",2],["Цифровий термометр із зондом",1],["Ножиці парамедичні атравматичні 19 см",1],["Мішок санітарний (для трупів)",1],["Шпатель №100",10],["Медичний рюкзак Tasmanian Tiger MEDIC ASSAULT PACK L MKII",1],["Пульсоксиметр Yes Edan H10",1],["Сфігмоманометр ручний MASTERMED A1",1],["Стетоскоп Standard Prestige, чорний",1],["Свердло EZ-IO G3",1],["SAM Junctional Tourniquet (оливковий)",1],["Антисептичний засіб 100 мл",2],["Бинт сітчастий 10 см x 4 м",7],["Рукавички медичні нітрилові розмір L",100],["Шприц інєкційний 20 мл двокомпонентний 21G",3],["Шприц інєкційний 5 мл двокомпонентний 22G",4],["Шприц одноразовий стерильний 10,0 (з голкою)",3],["Алюмінію гідрохлорид+магнію трисилікат №10*100",15],["Анаприлін-Здоров’я 10 мг",3],["Астрацитрон 4,0 г №10",4],["Атоксил 2,0 №20",3],["Бруфен ретард 0,8 №14",6],["Гемотран 100 мг/мл 5 мл №5",2],["Гідазепам ІС 0,02",3],["Декатилен №40",8],["Декскетопрофен 0,025 №30",2],["Диклофенак (Наклофен) 3,0 №5",1],["Димедрол 1% 1 мл",1],["Етанол 70% 100 мл",1],["Еуфіллін 2% 5,0 №10",1],["Інгаліпт 30,0",1],["Каптопрес 50/25 мг №20",1],["Кетолонг 30 мг/мл 1,0 №10",1],["Корвалмент 0,1 №30",2],["Магнію сульфат 250 мг/мл 5 мл №10",2],["Мелоксикам 15 мг №20",2],["Натрію хлорид 0,9% 200,0 (ПВХ контейнер)",1],["Натрію хлорид 0,9% 5,0 №10",3],["Німесил 2 г №30",3],["Но-шпа розчин 40 мг/2 мл №25",1],["Олфен пластир №10",1],["Перекис водню 3% 100,0",1],["Платифілін-Дарниця 2 мг/мл 1 мл №10",4],["Протиопіковий гель 100 мл",1],["Ріназал спрей 10 мл",1],["Сіль для оральної регідратації №50",2],["Спазмолгон №50",2],["Стрепсілс плюс №16",3],["Тахібен 5 мг/кг 10 мл №5",1]];
+function loadSeed(){var n=0;SEED.forEach(function(s){
+  if(!S.items.some(function(x){return x.name.toLowerCase()===s[0].toLowerCase()})){S.items.push({name:s[0],qty:s[1]});n++}});
+  S.seeded=true;save();draw();return n}
+$("sb").onclick=function(){var n=loadSeed();say(n?"Додано позицій: "+n:"Усе зі списку вже є")};
+
+function shrink(f){return new Promise(function(res,rej){var im=new Image(),u=URL.createObjectURL(f);
+  im.onload=function(){var s=Math.min(1,1280/Math.max(im.width,im.height)),c=document.createElement("canvas");
+  c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+  URL.revokeObjectURL(u);c.toBlob(function(b){b?res(b):rej()},"image/jpeg",0.85)};im.onerror=rej;im.src=u})}
+var smp=null;
+try{if(window.claude&&claude.use){claude.use("sample").then(function(s){
+  if(!s)return;smp=s;$("pb").style.display="block";}).catch(function(){})}}catch(e){}
+$("pb").onclick=function(){$("pf").click()};
+$("pf").onchange=async function(){
+  var f=this.files&&this.files[0];this.value="";if(!f||!smp)return;
+  var b=$("pb");b.disabled=true;b.textContent="Читаю фото…";
+  try{
+    var img=await shrink(f);
+    var r=await smp.json("На фото упаковка ліків. Визнач назву препарату (з дозуванням, якщо видно) і кількість таблеток/капсул/доз в упаковці, якщо це вказано. Відповідай ЛИШЕ JSON без пояснень: {\"name\": \"...\", \"qty\": число або null}. Якщо ліки не видно: {\"name\": null, \"qty\": null}.",{images:[img],modelTier:"quick"});
+    if(!r||!r.name){say("Не вдалося розпізнати ліки, спробуй інше фото","1");}
+    else{$("an").value=String(r.name);$("aq").value=(typeof r.qty==="number"&&r.qty>=0)?r.qty:"";
+      say("Розпізнано: перевір назву та кількість, потім натисни ＋");$("aq").focus();}
+  }catch(e){
+    say(e&&e.code==="not_granted"?"Потрібно дозволити доступ до Claude":"Не вдалося розпізнати фото","1");
+  }finally{b.disabled=false;b.textContent="📷 Додати за фото";}
+};
+
+try{if(window.claude&&claude.use){claude.use("downloads").then(function(d){if(d){dls=d;draw()}}).catch(function(){})}}catch(e){}
+function openQty(name,k){var it=S.items.find(function(x){return x.name===name}),q=it?it.qty:0;
+  S.log.forEach(function(l){if(l.n===name&&mk(l.t)>=k)q++});return q}
+async function exportMonth(k){
+  var g=MG[k];if(!g||!window.ExcelJS)return;
+  var m=k%12,y=Math.floor(k/12),names=Object.keys(g).sort(function(a,b){return g[b].c-g[a].c});
+  var wb=new ExcelJS.Workbook(),ws=wb.addWorksheet("Звіт");
+  ws.columns=[{width:8},{width:62},{width:16},{width:16}];
+  var thin={style:"thin"},box={top:thin,left:thin,bottom:thin,right:thin};
+  ws.mergeCells("A1:B6");ws.getCell("A1").value="МСЧ АРЗ СП\nГУ ДСНС України у Сумській області";
+  ws.mergeCells("C1:D6");ws.getCell("C1").value="Додаток №8\nдо Методичних рекомендацій ведення обліку лікарських засобів та медичних виробів у закладах охорони здоров’я (пункт 3 розділу 5)";
+  ws.getCell("A1").alignment={vertical:"top",wrapText:true};ws.getCell("A1").font={size:11};
+  ws.getCell("C1").alignment={vertical:"top",wrapText:true};ws.getCell("C1").font={size:9};
+  ws.mergeCells("A8:D8");ws.getCell("A8").value="Звіт про надходження і використання лікарських засобів та медичних виробів постами (кабінетом)";
+  ws.getCell("A8").alignment={horizontal:"center",vertical:"middle",wrapText:true};ws.getCell("A8").font={bold:true,size:13};ws.getRow(8).height=36;
+  ws.mergeCells("A9:D9");ws.getCell("A9").value="за "+MN[m].toLowerCase()+" місяць "+y+" року";
+  ws.getCell("A9").alignment={horizontal:"center"};ws.getCell("A9").font={size:12};
+  ws.mergeCells("A11:A12");ws.mergeCells("B11:B12");ws.mergeCells("C11:D11");
+  ws.getCell("A11").value="№ з/п";ws.getCell("B11").value="Найменування";ws.getCell("C11").value="Фактична кількість";
+  ws.getCell("C12").value="Надійшло";ws.getCell("D12").value="Використано";
+  var total=Math.max(25,names.length),r,c;
+  for(r=13;r<13+total;r++){var i=r-13,n=names[i];
+    ws.getCell("A"+r).value=n?i+1:null;ws.getCell("B"+r).value=n||null;ws.getCell("D"+r).value=n?g[n].c:null;ws.getCell("C"+r).value=n?openQty(n,k):null;
+    ws.getCell("A"+r).alignment={horizontal:"center",vertical:"middle"};
+    ws.getCell("B"+r).alignment={vertical:"middle",wrapText:true};
+    ws.getCell("C"+r).alignment={horizontal:"center",vertical:"middle"};
+    ws.getCell("D"+r).alignment={horizontal:"center",vertical:"middle"};}
+  for(r=11;r<13+total;r++)for(c=1;c<=4;c++){var cell=ws.getCell(r,c);cell.border=box;
+    if(r<=12){cell.font={bold:true};cell.alignment={horizontal:"center",vertical:"middle",wrapText:true}}}
+  ws.pageSetup={paperSize:9,orientation:"portrait",fitToPage:true,fitToWidth:1,fitToHeight:0};
+  try{
+    var buf=await wb.xlsx.writeBuffer();
+    var fn="Звіт_"+MN[m]+"_"+y+".xlsx";
+    if(dls){await dls.save({filename:fn,data:buf})}else{var a=document.createElement("a");
+      a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+      a.download=fn;document.body.appendChild(a);a.click();a.remove()}
+    say("Файл Excel готовий: "+MN[m]+" "+y);
+  }catch(e){if(!e||e.code!=="declined")say("Не вдалося зберегти файл Excel","1")}
+}
+function buzz(){try{if(navigator.vibrate)navigator.vibrate(45)}catch(e){}}
+function rmEntry(k,name,btn){
+  buzz();var tr=btn.closest("tr");if(tr)tr.classList.add("gone");
+  setTimeout(function(){
+    var cnt=0;S.log=S.log.filter(function(l){if(l.n===name&&mk(l.t)===k){cnt++;return false}return true});
+    var it=S.items.find(function(x){return x.name===name});if(it)it.qty+=cnt;
+    save();draw();say("«"+name+"»: прибрано зі звіту"+(it?", повернуто на склад +"+cnt:""));
+  },190);
+}
+$("months").onclick=function(e){
+  var r=e.target.closest("[data-rm]");if(r){rmEntry(+r.getAttribute("data-rm"),decodeURIComponent(r.getAttribute("data-n")),r);return}
+  var b=e.target.closest("[data-x]");if(b)exportMonth(+b.getAttribute("data-x"))};
+if(!S.seeded&&!S.items.length){loadSeed()}
+draw();
+</script>
+</body>
+</html>
